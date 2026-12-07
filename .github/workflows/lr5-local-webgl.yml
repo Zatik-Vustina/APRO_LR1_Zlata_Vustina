@@ -1,0 +1,99 @@
+name: LR5 publish locally compiled WebGL
+
+on:
+  push:
+    branches: [LR5]
+    paths:
+      - docs/lr5-local-build.json
+
+permissions:
+  contents: read
+
+jobs:
+  validate_local_artifact:
+    name: Verify prebuilt WebGL (no Unity)
+    if: github.repository == 'Zatik-Vustina/APRO_LR1_Zlata_Vustina'
+    runs-on: ubuntu-latest
+    outputs:
+      source: ${{ steps.provenance.outputs.source }}
+      artifact: ${{ steps.provenance.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read pinned source and artifact commits
+        id: provenance
+        shell: bash
+        run: |
+          source="$(jq -r .unity_source docs/lr5-local-build.json)"
+          artifact="$(jq -r .artifact_commit docs/lr5-local-build.json)"
+          [[ "$source" =~ ^[0-9a-f]{40}$ && "$artifact" =~ ^[0-9a-f]{40}$ ]]
+          printf 'source=%s\nartifact=%s\n' "$source" "$artifact" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.provenance.outputs.artifact }}
+          path: local-webgl-artifact
+          persist-credentials: false
+      - name: Verify binary signatures and file contents
+        run: python3 .github/scripts/verify_webgl.py local-webgl-artifact
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WebGL-Build-Local
+          path: local-webgl-artifact/
+          if-no-files-found: error
+          compression-level: 0
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: local-webgl-artifact
+
+  deploy_to_pages:
+    name: Deploy locally compiled artifact to GitHub Pages
+    needs: validate_local_artifact
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages-production
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment
+
+  build_docker_image:
+    name: Smoke-test and publish isolated LR5 Docker tag
+    needs: validate_local_artifact
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: WebGL-Build-Local
+          path: Builds/WebGL
+      - name: Build and check gzip headers
+        env:
+          GAME_SOURCE: ${{ needs.validate_local_artifact.outputs.source }}
+          GAME_ARTIFACT: ${{ needs.validate_local_artifact.outputs.artifact }}
+        run: |
+          docker build \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GAME_SOURCE" \
+            --label "io.github.lr5.webgl-artifact=$GAME_ARTIFACT" \
+            -t platformer-game:tested .
+          bash .github/scripts/smoke_webgl_container.sh platformer-game:tested
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish separate tag without moving latest
+        env:
+          GAME_SOURCE: ${{ needs.validate_local_artifact.outputs.source }}
+          GAME_ARTIFACT: ${{ needs.validate_local_artifact.outputs.artifact }}
+        run: |
+          image="ghcr.io/zatik-vustina/platformer-game:lr5-local-$GAME_ARTIFACT"
+          docker tag platformer-game:tested "$image"
+          docker push "$image"
