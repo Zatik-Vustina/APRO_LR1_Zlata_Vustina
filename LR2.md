@@ -13,6 +13,8 @@ Workflow описывается в YAML. Событие запускает workf
 1. Подготовила основной и резервный репозитории. Основная ветка проекта называется `main`. Для подготовки конфигурации использовала `LR2`.
 2. Добавила `.github/workflows/main.yml`. Sanity Check проверяет наличие `Assets`, `Packages` и `ProjectSettings`. В первоначальной версии поиск C#-файлов диагностический. После доработки условие отсутствия ожидаемого скрипта стало ошибкой.
 
+**Листинг 1 — сокращённый пример обязательных проверок после доработки в ЛР №3.**
+
 ```bash
 for dir in Assets Packages ProjectSettings; do
   test -d "$dir" || exit 1
@@ -27,7 +29,7 @@ test -f Assets/Editor/BuildManager.cs
 
 3. Настроила задачу зеркалирования с `needs: sanity_check`. Checkout получает полную историю с `fetch-depth: 0`. Доступ к зеркалу берётся из `BACKUP_TOKEN`, который хранится в Actions Secrets.
 
-**Листинг 1 — ключевые строки зеркалирования.**
+**Листинг 2 — ключевые строки зеркалирования.**
 
 ```yaml
 mirror_repo:
@@ -41,7 +43,7 @@ mirror_repo:
         persist-credentials: false
 ```
 
-4. После слияния PR №2 открыла GitHub Actions. Прогон завершил Sanity Check и зеркалирование. В истории резервного `main` найден коммит `39b8c64`. В текущем workflow проверка запускается также по PR в `main`, а зеркало — при push в `main`.
+4. После слияния PR №2 открыла GitHub Actions. Прогон завершил Sanity Check и зеркалирование. В истории резервного `main` найден коммит `39b8c64`. В актуальной `main` проверка запускается также по PR, а зеркало работает при push в `main`. Прогон PR №4 подтверждает запуск проверки без зеркалирования. [Прогон PR №4](https://github.com/Zatik-Vustina/APRO_LR1_Zlata_Vustina/actions/runs/48040014723)
 
 ![Успешное выполнение Sanity Check и зеркалирования](docs/screenshots/LR2/successful-actions-run.png)
 

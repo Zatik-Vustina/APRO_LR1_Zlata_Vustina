@@ -98,12 +98,12 @@ build_docker_image:
 
 ![Историческая версия образа, опубликованная в GHCR](docs/screenshots/LR3/ghcr-historical-version.png)
 
-*Рисунок 6 — Историческая версия образа, опубликованная в GHCR.*
+*Рисунок 6 — Историческая версия проверочного образа GHCR. На экране видны теги `latest` и SHA коммита.*
 
 ## Результаты и ссылки
 
-- Локальный WASM вернул `HTTP 200`, `Content-Type: application/wasm` и `Content-Encoding: gzip`. Локальный контейнер содержал настоящую игру.
-- Облачный прогон подтвердил Sanity Check, зеркалирование и публикацию образа с временными файлами. Образ с настоящей игрой опубликован позднее в ЛР №5 под отдельным тегом.
+- На сохранённом локальном запуске WASM вернул `HTTP 200`, `Content-Type: application/wasm` и `Content-Encoding: gzip`. На рисунках 1–4 показан контейнер с настоящей игрой.
+- Облачный прогон подтвердил Sanity Check, зеркалирование и публикацию проверочного образа с временными файлами. При финальной сверке `latest` и SHA `ef039f3…` указывали на один манифест `sha256:95fd590144a4…`. В ЛР №5 образ с настоящей игрой получил отдельный тег.
 - [Коммит ef039f3](https://github.com/Zatik-Vustina/APRO_LR1_Zlata_Vustina/commit/ef039f3) · [Dockerfile](https://github.com/Zatik-Vustina/APRO_LR1_Zlata_Vustina/blob/ef039f3/Dockerfile) · [конфигурация Nginx](https://github.com/Zatik-Vustina/APRO_LR1_Zlata_Vustina/blob/ef039f3/nginx.conf)
 - [Три задачи прогона ЛР №3](https://github.com/Zatik-Vustina/APRO_LR1_Zlata_Vustina/actions/runs/44634957265) · [историческая версия GHCR](https://github.com/users/Zatik-Vustina/packages/container/platformer-game/1600761456)
 - [Тот же коммит в резервном репозитории](https://github.com/Zatik-Vustina/APRO_LR1_Zlata_Vustina_backup/commit/ef039f3) · [игровой образ ЛР №5](LR5.md)

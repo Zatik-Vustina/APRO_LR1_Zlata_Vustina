@@ -10,7 +10,7 @@ Unity CLI принимает параметры проекта, платформ
 
 ## Ход выполнения
 
-1. Создала проект из шаблона 2D Platformer Microgame и открыла исходную сцену. Проверила, что в профиле WebGL отмечена сцена платформера.
+1. Создала проект из шаблона 2D Platformer Microgame и открыла исходную сцену. Проверила, что `SampleScene` включена в общий список сцен Build Profiles. На рисунке 3 выделена платформа Windows. Цель WebGL задаёт `BuildManager.BuildWebGL` при вызове сборщика.
 
 ![Стартовое окно шаблона 2D Platformer](docs/screenshots/LR1/unity-template.png)
 
@@ -20,9 +20,9 @@ Unity CLI принимает параметры проекта, платформ
 
 *Рисунок 2 — Игровая сцена в редакторе Unity.*
 
-![Активная сцена в профиле сборки](docs/screenshots/LR1/build-profiles.png)
+![SampleScene в общем списке сцен Build Profiles, выделена Windows](docs/screenshots/LR1/build-profiles.png)
 
-*Рисунок 3 — Активная сцена в профиле сборки.*
+*Рисунок 3 — SampleScene в общем списке сцен Build Profiles. В момент захвата выбрана Windows.*
 
 2. Добавила `Assets/Editor/BuildManager.cs`. Метод `BuildWebGL` получает включённые сцены из `EditorBuildSettings.scenes`. При пустом списке он завершает консольный процесс ошибкой. При наличии сцен метод вызывает `BuildPipeline.BuildPlayer` с платформой WebGL.
 
@@ -59,7 +59,7 @@ Unity CLI принимает параметры проекта, платформ
             Debug.Log($"[CI/CD] Время сборки: {summary.totalTime.TotalSeconds:F2} сек. Размер: {summary.totalSize} байт.");
 ```
 
-3. В историческом профиле отключила сжатие для проверки через локальный статический сервер. Закрыла окно редактора и из корня проекта запустила сборку. На исходном снимке команды указана Unity 6000.3.10f1.
+3. В настройках публикации WebGL выбрала `Compression Format → Disabled` для проверки через локальный статический сервер. Закрыла окно редактора и из корня проекта запустила сборку. На исходном снимке команды указана Unity 6000.3.10f1.
 
 ```powershell
 $unity = Join-Path $env:ProgramFiles 'Unity\Hub\Editor\6000.3.10f1\Editor\Unity.exe'
@@ -72,11 +72,15 @@ $unity = Join-Path $env:ProgramFiles 'Unity\Hub\Editor\6000.3.10f1\Editor\Unity.
 
 *Рисунок 4 — Сообщение об успешной WebGL-сборке в журнале Unity.*
 
+![Игра в браузере по адресу 127.0.0.1:5500/index.html](docs/screenshots/LR1/live-server-game.jpg)
+
+*Рисунок 5 — Локальная игра из ЛР №1. Кадрирован снимок браузера из исходного PDF-отчёта, с. 8.*
+
 5. Добавила правила игнорирования генерируемых каталогов Git. Отправила изменения в `LR1`, открыла Pull Request и после проверки слила его в `main`.
 
 ![События одобрения и слияния в публичном PR №1](docs/screenshots/LR1/pull-request-review.png)
 
-*Рисунок 5 — События одобрения и слияния в публичном PR №1.*
+*Рисунок 6 — События одобрения и слияния в публичном PR №1.*
 
 ## Результаты и ссылки
 
