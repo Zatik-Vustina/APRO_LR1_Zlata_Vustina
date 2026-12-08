@@ -6,6 +6,11 @@
 | 2. Sanity Check и зеркало | [LR2.md](LR2.md) |
 | 3. Docker и Nginx | [LR3.md](LR3.md) |
 | 4. Тестирование Unity в CI/CD | [LR4.md](LR4.md) |
+| 5. WebGL, GitHub Pages и Docker | [LR5.md](LR5.md) |
+
+[Открыть WebGL-игру](https://zatik-vustina.github.io/APRO_LR1_Zlata_Vustina/)
+
+![Игра на GitHub Pages](docs/screenshots/LR5/03-pages-start.png)
 
 
 # Лабораторная работа №1. Автоматизация сборки 2D игры через командную строку (CLI)
