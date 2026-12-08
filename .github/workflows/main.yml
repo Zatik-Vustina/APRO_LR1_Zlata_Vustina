@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: arpo-unity-ci
+  cancel-in-progress: false
+
 jobs:
   sanity_check:
     name: Sanity Check
@@ -36,13 +40,65 @@ jobs:
           echo "=== Поиск C#-скриптов ==="
           test -n "$(find Assets -type f -name '*Controller.cs' -print -quit)"
           test -f Assets/Editor/BuildManager.cs
+          test -f Assets/Scripts/GameAssembly.asmdef
+          test -f Assets/Tests/EditMode/PlayerTests.cs
+          test -f Assets/Tests/PlayMode/PlayerHealthTests.cs
+          grep -Fx 'm_EditorVersion: 6000.3.10f1' ProjectSettings/ProjectVersion.txt
           find Assets -type f -name '*Controller.cs' -print
           printf '%s\n' Assets/Editor/BuildManager.cs
 
+  run_tests:
+    name: Run Unity EditMode and PlayMode tests
+    needs: sanity_check
+    if: >-
+      vars.UNITY_CI_ENABLED == 'true' &&
+      github.repository == 'Zatik-Vustina/APRO_LR1_Zlata_Vustina' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+          persist-credentials: false
+
+      - uses: actions/cache@v4
+        with:
+          path: Library
+          key: Unity-Library-6000.3.10f1-${{ hashFiles('Packages/packages-lock.json', 'Assets/**/*.asmdef', 'ProjectSettings/**') }}
+
+      - name: Run both editor test modes
+        uses: game-ci/unity-test-runner@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          unityVersion: 6000.3.10f1
+          testMode: all
+          artifactsPath: artifacts
+          coverageEnabled: false
+
+      - name: Verify passing XML for the three project tests
+        run: python3 .github/scripts/verify_unity_tests.py artifacts
+
+      - name: Upload Unity results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: artifacts/
+          if-no-files-found: warn
+
   mirror_repo:
     name: Mirror to backup repository
-    needs: sanity_check
-    if: github.event_name == 'push' && github.repository == 'Zatik-Vustina/APRO_LR1_Zlata_Vustina'
+    needs: [sanity_check, run_tests]
+    if: >-
+      always() && !cancelled() && github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' && github.repository == 'Zatik-Vustina/APRO_LR1_Zlata_Vustina' &&
+      needs.sanity_check.result == 'success' &&
+      (needs.run_tests.result == 'success' || (vars.UNITY_CI_ENABLED != 'true' && needs.run_tests.result == 'skipped'))
     runs-on: ubuntu-latest
     steps:
       - name: Checkout full history
@@ -76,39 +132,117 @@ jobs:
           done < <(git for-each-ref --format='%(refname)' refs/remotes/origin/)
           git push --atomic --tags backup "${refs[@]}"
 
+  build_game:
+    name: Compile WebGL in Unity (cloud)
+    needs: run_tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: actions/cache@v4
+        with:
+          path: Library
+          key: Unity-WebGL-Library-6000.3.10f1-${{ hashFiles('Packages/packages-lock.json', 'Assets/**/*.asmdef', 'ProjectSettings/**') }}
+      - name: Build WebGL Player
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          targetPlatform: WebGL
+          unityVersion: 6000.3.10f1
+          buildMethod: BuildManager.BuildWebGL
+          buildsPath: Builds
+      - name: Validate actual Unity files
+        run: python3 .github/scripts/verify_webgl.py Builds/WebGL
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WebGL-Build
+          path: Builds/WebGL
+          if-no-files-found: error
+          compression-level: 0
+
   build_docker_image:
-    name: Build Docker image
-    needs: sanity_check
-    if: github.repository == 'Zatik-Vustina/APRO_LR1_Zlata_Vustina'
+    name: Validate Docker image and publish on main
+    needs: build_game
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
     steps:
       - uses: actions/checkout@v4
-
-      - name: Prepare WebGL placeholders
+      - uses: actions/download-artifact@v4
+        with:
+          name: WebGL-Build
+          path: Builds/WebGL
+      - name: Build and smoke-test image
         run: |
-          mkdir -p Builds/WebGL/Build
-          printf '<!doctype html><title>LR3</title><h1>LR3 WebGL placeholder</h1>\n' > Builds/WebGL/index.html
-          printf '// LR3 placeholder\n' | gzip -n > Builds/WebGL/Build/game.framework.js.gz
-          printf '' | gzip -n > Builds/WebGL/Build/game.wasm.gz
-          printf '' | gzip -n > Builds/WebGL/Build/game.data.gz
-
-      - name: Log in to GHCR
-        if: github.event_name == 'push'
-        uses: docker/login-action@v3
+          docker build --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" -t platformer-game:tested .
+          bash .github/scripts/smoke_webgl_container.sh platformer-game:tested
+      - uses: docker/login-action@v3
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish SHA and latest
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          repo=ghcr.io/zatik-vustina/platformer-game
+          docker tag platformer-game:tested "$repo:$GITHUB_SHA"
+          docker tag platformer-game:tested "$repo:latest"
+          docker push "$repo:$GITHUB_SHA"
+          docker push "$repo:latest"
 
-      - name: Build Docker image and publish on main
-        uses: docker/build-push-action@v6
+  deploy_to_pages:
+    name: Deploy cloud-built WebGL to GitHub Pages
+    needs: build_game
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Zatik-Vustina/APRO_LR1_Zlata_Vustina'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages-production
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/download-artifact@v4
         with:
-          context: .
-          push: ${{ github.event_name == 'push' }}
-          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-          tags: |
-            ghcr.io/zatik-vustina/platformer-game:latest
-            ghcr.io/zatik-vustina/platformer-game:${{ github.sha }}
+          name: WebGL-Build
+          path: Builds/WebGL
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: Builds/WebGL
+      - uses: actions/deploy-pages@v4
+        id: deployment
+
+
+  notify:
+    name: Notify in Telegram
+    needs: [sanity_check, run_tests, build_game, build_docker_image, deploy_to_pages, mirror_repo]
+    if: >-
+      always() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      github.repository == 'Zatik-Vustina/APRO_LR1_Zlata_Vustina' &&
+      (vars.UNITY_CI_ENABLED == 'true' ||
+      contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Send Telegram notification
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          COMMIT_AUTHOR: ${{ github.event.head_commit.author.name }}
+          UNITY_GAME_URL: ${{ vars.UNITY_GAME_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python3 .github/scripts/telegram_notify.py
